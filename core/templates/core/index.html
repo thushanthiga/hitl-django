@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HITL Agent Control — Human in the Loop</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #1a1a24;
+    --border: #2a2a38;
+    --accent: #7c3aed;
+    --accent2: #a855f7;
+    --warn: #f59e0b;
+    --success: #10b981;
+    --danger: #ef4444;
+    --text: #e8e8f0;
+    --muted: #888898;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'Syne', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; }
+
+  /* Grid layout */
+  .app { display: grid; grid-template-columns: 280px 1fr 320px; grid-template-rows: 56px 1fr; height: 100vh; overflow: hidden; }
+
+  /* Header */
+  header { grid-column: 1 / -1; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 24px; gap: 16px; }
+  .logo { font-size: 15px; font-weight: 800; letter-spacing: .04em; color: var(--text); }
+  .logo span { color: var(--accent2); }
+  .mode-badge { background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; padding: 3px 10px; border-radius: 99px; letter-spacing: .08em; text-transform: uppercase; }
+  .header-stats { margin-left: auto; display: flex; gap: 24px; }
+  .hstat { text-align: center; }
+  .hstat-val { font-size: 18px; font-weight: 700; color: var(--accent2); font-family: var(--mono); }
+  .hstat-lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+
+  /* Sidebar */
+  .sidebar { background: var(--surface); border-right: 1px solid var(--border); overflow-y: auto; padding: 20px 0; }
+  .sidebar-section { padding: 0 16px; margin-bottom: 24px; }
+  .sidebar-title { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; margin-bottom: 10px; padding: 0 4px; }
+  .agent-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; cursor: pointer; transition: background .15s; margin-bottom: 2px; }
+  .agent-item:hover { background: var(--surface2); }
+  .agent-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .agent-info { flex: 1; min-width: 0; }
+  .agent-name { font-size: 13px; font-weight: 600; }
+  .agent-desc { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* New pipeline form */
+  .new-pipeline { margin: 0 16px 20px; }
+  textarea { width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text); font-family: var(--sans); font-size: 13px; padding: 10px 12px; border-radius: 8px; resize: none; outline: none; transition: border .15s; }
+  textarea:focus { border-color: var(--accent); }
+  .btn { background: var(--accent); color: #fff; border: none; padding: 9px 18px; border-radius: 8px; font-family: var(--sans); font-size: 13px; font-weight: 600; cursor: pointer; width: 100%; margin-top: 8px; transition: opacity .15s; }
+  .btn:hover { opacity: .85; }
+  .btn.secondary { background: var(--surface2); border: 1px solid var(--border); color: var(--text); }
+  .btn.danger { background: var(--danger); }
+  .btn.success { background: var(--success); }
+
+  /* Main area */
+  .main { background: var(--bg); overflow-y: auto; padding: 24px; }
+  .main-title { font-size: 22px; font-weight: 800; margin-bottom: 6px; }
+  .main-sub { font-size: 13px; color: var(--muted); margin-bottom: 24px; }
+
+  /* Pipeline card */
+  .pipeline-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px; overflow: hidden; }
+  .pipeline-header { padding: 16px 20px; display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; }
+  .pipeline-goal { font-size: 14px; font-weight: 600; flex: 1; }
+  .pipeline-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .pill { font-size: 10px; font-weight: 700; padding: 3px 10px; border-radius: 99px; text-transform: uppercase; letter-spacing: .05em; }
+  .pill.planning { background: #1e293b; color: #94a3b8; }
+  .pill.running { background: #1c1917; color: var(--warn); }
+  .pill.awaiting { background: #2d1b69; color: var(--accent2); }
+  .pill.completed { background: #064e3b; color: var(--success); }
+  .pill.partial { background: #1c1917; color: var(--warn); }
+
+  /* Steps */
+  .pipeline-steps { padding: 0 20px 16px; }
+  .step { display: flex; gap: 14px; margin-bottom: 12px; align-items: flex-start; }
+  .step-num { width: 26px; height: 26px; border-radius: 50%; background: var(--surface2); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; font-family: var(--mono); }
+  .step-num.running { border-color: var(--warn); color: var(--warn); }
+  .step-num.approved { border-color: var(--accent); color: var(--accent); }
+  .step-num.completed { background: var(--success); border-color: var(--success); color: #fff; }
+  .step-num.rejected { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .step-num.awaiting_approval { border-color: var(--accent2); color: var(--accent2); animation: pulse 1.5s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
+  .step-body { flex: 1; }
+  .step-title { font-size: 13px; font-weight: 600; }
+  .step-agent { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .step-result { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-top: 8px; }
+  .step-result pre { font-family: var(--mono); font-size: 11px; color: #a0a0b8; white-space: pre-wrap; word-break: break-all; max-height: 200px; overflow-y: auto; }
+  .step-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .step-btn { font-size: 12px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; font-family: var(--sans); font-weight: 600; transition: all .15s; }
+  .step-btn.approve { border-color: var(--success); color: var(--success); }
+  .step-btn.approve:hover { background: var(--success); color: #fff; }
+  .step-btn.reject { border-color: var(--danger); color: var(--danger); }
+  .step-btn.reject:hover { background: var(--danger); color: #fff; }
+  .step-btn.edit { border-color: var(--warn); color: var(--warn); }
+  .step-btn.edit:hover { background: var(--warn); color: #000; }
+
+  /* Right panel — log */
+  .log-panel { background: var(--surface); border-left: 1px solid var(--border); overflow-y: auto; display: flex; flex-direction: column; }
+  .log-header { padding: 16px 20px 12px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+  .log-clear { font-size: 11px; cursor: pointer; color: var(--muted); }
+  .log-clear:hover { color: var(--text); }
+  .log-entries { flex: 1; padding: 12px 16px; overflow-y: auto; }
+  .log-entry { font-family: var(--mono); font-size: 11px; padding: 5px 8px; border-radius: 4px; margin-bottom: 4px; line-height: 1.5; }
+  .log-entry.info { color: #94a3b8; }
+  .log-entry.approval { color: var(--accent2); background: rgba(124,58,237,.08); }
+  .log-entry.approved { color: var(--success); background: rgba(16,185,129,.08); }
+  .log-entry.rejected { color: var(--danger); background: rgba(239,68,68,.08); }
+  .log-entry.success { color: var(--success); }
+  .log-entry.error { color: var(--danger); background: rgba(239,68,68,.08); }
+  .log-time { opacity: .5; margin-right: 6px; }
+
+  /* Approval badge on header */
+  .approval-count { background: var(--warn); color: #000; font-size: 10px; font-weight: 800; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+
+  /* Edit modal */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 20px; }
+  .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; width: 500px; max-width: 95vw; max-height: 90vh; overflow-y: auto; position: relative; }
+  .modal h3 { font-size: 16px; font-weight: 700; margin-bottom: 16px; position: sticky; top: -24px; background: var(--surface); padding: 24px 0 10px; z-index: 10; margin-top: -24px; }
+  .modal label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 6px; }
+  .modal-actions { display: flex; gap: 10px; margin-top: 24px; border-top: 1px solid var(--border); padding-top: 20px; }
+
+  .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
+  .empty-icon { font-size: 48px; margin-bottom: 12px; }
+  .empty p { font-size: 13px; }
+
+  .exec-btn { background: var(--surface2); border: 1px solid var(--accent); color: var(--accent2); font-size: 12px; padding: 6px 16px; border-radius: 6px; cursor: pointer; font-family: var(--sans); font-weight: 600; }
+  .exec-btn:hover { background: var(--accent); color: #fff; }
+
+  /* Leads List UI */
+  .leads-list { margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 12px; }
+  .lead-row { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 6px; background: rgba(255,255,255,0.02); margin-bottom: 6px; border: 1px solid transparent; transition: all 0.2s; }
+  .lead-row:hover { border-color: var(--border); background: rgba(255,255,255,0.04); }
+  .lead-main { flex: 1; }
+  .lead-name { font-size: 13px; font-weight: 700; color: var(--text); }
+  .lead-meta { font-size: 11px; color: var(--muted); }
+  .lead-score { font-family: var(--mono); font-size: 10px; color: var(--accent2); font-weight: 700; background: rgba(168,85,247,0.1); padding: 2px 6px; border-radius: 4px; }
+  .lead-actions { display: flex; gap: 6px; }
+  .l-btn { padding: 4px 8px; font-size: 10px; font-weight: 700; border-radius: 4px; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--text); }
+  .l-btn.approve { border-color: var(--success); color: var(--success); }
+  .l-btn.approve:hover { background: var(--success); color: white; }
+  .l-btn.reject { border-color: var(--danger); color: var(--danger); }
+  .l-btn.reject:hover { background: var(--danger); color: white; }
+  .lead-row.approved { border-left: 3px solid var(--success); opacity: 0.7; }
+  .lead-row.rejected { border-left: 3px solid var(--danger); opacity: 0.5; }
+
+  /* Identity Inputs styling */
+  .identity-group { margin-bottom: 12px; }
+  .identity-group label { display: block; font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; padding-left: 2px; }
+  .sidebar-input { width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text); font-family: var(--sans); font-size: 12px; padding: 8px 10px; border-radius: 6px; outline: none; transition: border .15s; }
+  .sidebar-input:focus { border-color: var(--accent); }
+
+  /* Email Review Modal Styling */
+  .modal-textarea { width: 100%; min-height: 250px; background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 12px; border-radius: 8px; font-family: var(--mono); font-size: 13px; line-height: 1.5; resize: vertical; margin-top: 8px; outline: none; }
+  .modal-textarea:focus { border-color: var(--accent); }
+  .modal-label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin: 12px 0 4px; }
+  .modal-title-input { width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 10px; border-radius: 6px; font-weight: 600; font-size: 14px; outline: none; }
+  .modal-title-input:focus { border-color: var(--accent); }
+  .spinner { width: 24px; height: 24px; border: 3px solid rgba(168,85,247,0.2); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo">Agent<span>OS</span></div>
+    <div class="mode-badge">Human in the Loop</div>
+    <div class="header-stats">
+      <div class="hstat"><div class="hstat-val" id="stat-pipelines">0</div><div class="hstat-lbl">Pipelines</div></div>
+      <div class="hstat"><div class="hstat-val" id="stat-pending" style="color:var(--warn)">0</div><div class="hstat-lbl">Pending Approval</div></div>
+      <div class="hstat"><div class="hstat-val" id="stat-completed" style="color:var(--success)">0</div><div class="hstat-lbl">Completed</div></div>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-title">New Pipeline</div>
+      <div class="new-pipeline">
+        <textarea id="goal-input" rows="3" placeholder="e.g. Find leads in fintech..."></textarea>
+        
+        <div style="margin-top:16px; border-top:1px solid var(--border); padding-top:16px;">
+          <div class="sidebar-title" style="margin-bottom:12px">Your Identity (Personalization)</div>
+          <div class="identity-group">
+            <label>Full Name</label>
+            <input type="text" id="my-name" class="sidebar-input" placeholder="e.g. Thushanthi">
+          </div>
+          <div class="identity-group">
+            <label>Company</label>
+            <input type="text" id="my-company" class="sidebar-input" placeholder="e.g. Apptimus">
+          </div>
+          <div class="identity-group">
+            <label>Your Role</label>
+            <input type="text" id="my-role" class="sidebar-input" placeholder="e.g. Founder">
+          </div>
+        </div>
+
+        <button class="btn" style="margin-top:12px" onclick="startPipeline()">▶ Start Personalized Pipeline</button>
+      </div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-title">Available Agents</div>
+      <div id="agents-list"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="main-title">Pipeline Control</div>
+    <div class="main-sub">Every agent action requires your explicit approval before execution.</div>
+    <div id="pipelines-container">
+      <div class="empty">
+        <div class="empty-icon">🎯</div>
+        <p>No pipelines yet. Describe a goal and click Start Pipeline.</p>
+      </div>
+    </div>
+  </main>
+
+  <div class="log-panel">
+    <div class="log-header">
+      Activity Log
+      <span class="log-clear" onclick="clearLog()">Clear</span>
+    </div>
+    <div class="log-entries" id="log"></div>
+  </div>
+</div>
+
+<!-- Edit modal -->
+<div class="modal-overlay" id="edit-modal" style="display:none">
+  <div class="modal">
+    <h3>✏️ Edit Step Input</h3>
+    <label>Agent Input (edit before approving)</label>
+    <textarea id="edit-input" rows="6" class="modal-textarea" style="min-height: 150px"></textarea>
+    <label style="margin-top:12px">Note (optional)</label>
+    <input type="text" id="edit-note" class="modal-title-input" placeholder="Why you edited this...">
+    <div class="modal-actions">
+      <button class="btn success" onclick="submitEdit()">Approve with Edits</button>
+      <button class="btn secondary" onclick="closeModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Email Review modal -->
+<div id="email-review-modal" class="modal-overlay" style="display:none">
+  <div class="modal" style="max-width: 700px">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
+        <h3>✉️ Draft Review: <span id="review-lead-name"></span></h3>
+        <button class="l-btn" onclick="closeEmailModal()">✕</button>
+    </div>
+    <p style="font-size:12px; color:var(--muted); margin-bottom:12px">Review and edit the personalized outreach email before it's sent.</p>
+    
+    <div id="draft-loading" style="text-align:center; padding:40px; display:none">
+       <div class="spinner" style="margin: 0 auto 12px;"></div>
+       <p style="font-size:13px; color:var(--muted)">Agent is crafting a personalized draft...</p>
+    </div>
+
+    <div id="draft-editor">
+        <div style="background:var(--surface1); padding:15px; border-radius:8px; border:1px solid var(--border); margin-bottom:20px">
+            <h4 style="font-size:11px; text-transform:uppercase; color:var(--muted); margin-bottom:12px; letter-spacing:0.05em">✏️ Edit Lead Profile</h4>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px">
+                <div>
+                    <label class="modal-label" style="margin-top:0">Lead Name</label>
+                    <input type="text" id="review-lead-name-input" class="modal-title-input" style="padding:8px">
+                </div>
+                <div>
+                    <label class="modal-label" style="margin-top:0">Company</label>
+                    <input type="text" id="review-lead-company-input" class="modal-title-input" style="padding:8px">
+                </div>
+                <div>
+                    <label class="modal-label" style="margin-top:0">Role / Title</label>
+                    <input type="text" id="review-lead-role-input" class="modal-title-input" style="padding:8px">
+                </div>
+                <div>
+                    <label class="modal-label" style="margin-top:0">Email Address</label>
+                    <input type="email" id="review-lead-email-input" class="modal-title-input" style="padding:8px">
+                </div>
+            </div>
+            <label class="modal-label">Scouting Reasoning / Strategy</label>
+            <textarea id="review-lead-reasoning-input" class="modal-textarea" style="min-height:80px; margin-top:4px; padding:8px"></textarea>
+        </div>
+
+        <label class="modal-label">Email Subject</label>
+        <input type="text" id="review-subject" class="modal-title-input">
+        
+        <label class="modal-label">Email Body</label>
+        <textarea id="review-body" class="modal-textarea"></textarea>
+    </div>
+
+    <div class="modal-actions">
+      <button id="btn-send-email" class="btn" onclick="submitLeadApproval(false)" style="background: var(--success); color: white; border: none">🚀 Confirm & Send Email</button>
+      <button class="btn" onclick="submitLeadApproval(true)" style="background: var(--surface2); border: 1px solid var(--border)">💾 Save as Draft</button>
+      <button class="btn" style="background:transparent; border:1px solid var(--border)" onclick="closeEmailModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Manual Lead modal -->
+<div id="manual-lead-modal" class="modal-overlay" style="display:none">
+  <div class="modal" style="max-width: 500px">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
+        <h3>➕ Add Lead Manually</h3>
+        <button class="l-btn" onclick="closeManualModal()">✕</button>
+    </div>
+    <p style="font-size:12px; color:var(--muted); margin-bottom:16px">Manually add a prospect. The agent will then generate a personalized draft for them.</p>
+    
+    <label class="modal-label">Name</label>
+    <input type="text" id="m-lead-name" class="modal-title-input" placeholder="e.g. Michael York">
+    
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px">
+        <div>
+            <label class="modal-label">Company</label>
+            <input type="text" id="m-lead-company" class="modal-title-input" placeholder="e.g. Regal Cinemas">
+        </div>
+        <div>
+            <label class="modal-label">Role</label>
+            <input type="text" id="m-lead-role" class="modal-title-input" placeholder="e.g. IT Director">
+        </div>
+    </div>
+    
+    <label class="modal-label">Email Address</label>
+    <input type="email" id="m-lead-email" class="modal-title-input" placeholder="e.g. michael.york@regal.com">
+    
+    <label class="modal-label">Strategy / Scouting Reason (optional)</label>
+    <textarea id="m-lead-reason" class="modal-textarea" style="min-height:80px; margin-top:4px" placeholder="Why add them? e.g. Potential ticket-booking solutions partner."></textarea>
+
+    <div class="modal-actions">
+      <button class="btn success" onclick="submitManualLead(true)">Save & Add Another</button>
+      <button class="btn" onclick="submitManualLead(false)">Save & Close</button>
+      <button class="btn secondary" onclick="closeManualModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let pipelines = {};
+let pendingApprovals = {};
+let leadsStore = {};
+let editingApprovalId = null;
+let editingLeadId = null;
+
+// ---- DATA LOADING ----
+
+async function loadAgents() {
+  try {
+    const r = await fetch('/api/agents');
+    const agents = await r.json();
+    const el = document.getElementById('agents-list');
+    el.innerHTML = Object.values(agents).map(a => `
+      <div class="agent-item">
+        <div class="agent-dot" style="background:${a.color}"></div>
+        <div class="agent-info">
+          <div class="agent-name">${a.icon} ${a.name}</div>
+          <div class="agent-desc">${a.description}</div>
+        </div>
+      </div>`).join('');
+  } catch(e) { console.error('loadAgents error:', e); }
+}
+
+async function loadApprovals() {
+  try {
+    const r = await fetch('/api/approvals');
+    const list = await r.json();
+    pendingApprovals = {};
+    list.forEach(a => pendingApprovals[a.id] = a);
+    updateStats();
+    renderPipelines();
+  } catch(e) { console.error('loadApprovals error:', e); }
+}
+
+async function loadPipelines() {
+  try {
+    const r = await fetch('/api/pipelines');
+    const list = await r.json();
+    pipelines = {};
+    list.forEach(p => pipelines[p.id] = p);
+    updateStats();
+    renderPipelines();
+  } catch(e) { console.error('loadPipelines error:', e); }
+}
+
+async function refreshAll() {
+  await loadPipelines();
+  await loadApprovals();
+  
+  // Load leads for any scouting steps (running or completed)
+  for (let pId in pipelines) {
+    const scoutingSteps = (pipelines[pId].steps || []).filter(s => s.agent_id === 'lead_scout' && (s.status === 'completed' || s.status === 'running'));
+    for (let step of scoutingSteps) {
+        try {
+            const r = await fetch(`/api/steps/${step.id}/leads`);
+            const leads = await r.json();
+            leadsStore[step.id] = leads;
+        } catch(e) {}
+    }
+  }
+}
+
+// ---- STATS ----
+
+function updateStats() {
+  document.getElementById('stat-pipelines').textContent = Object.keys(pipelines).length;
+  document.getElementById('stat-pending').textContent = Object.keys(pendingApprovals).length;
+  const completed = Object.values(pipelines).filter(p => {
+    return p.steps?.every(s => s.status === 'completed' || s.status === 'rejected');
+  }).length;
+  document.getElementById('stat-completed').textContent = completed;
+}
+
+let activeManualStepId = null;
+function openManualModal(stepId) {
+    activeManualStepId = stepId;
+    document.getElementById('m-lead-name').value = '';
+    document.getElementById('m-lead-company').value = '';
+    document.getElementById('m-lead-role').value = '';
+    document.getElementById('m-lead-email').value = '';
+    document.getElementById('m-lead-reason').value = '';
+    document.getElementById('manual-lead-modal').style.display = 'flex';
+}
+
+function closeManualModal() {
+    document.getElementById('manual-lead-modal').style.display = 'none';
+    activeManualStepId = null;
+}
+
+async function submitManualLead(addAnother) {
+    const name = document.getElementById('m-lead-name').value;
+    const company = document.getElementById('m-lead-company').value;
+    const role = document.getElementById('m-lead-role').value;
+    const email = document.getElementById('m-lead-email').value;
+    const reasoning = document.getElementById('m-lead-reason').value;
+    
+    if (!email) { alert("Email is required"); return; }
+    
+    try {
+        const r = await fetch(`/api/steps/${activeManualStepId}/leads/add`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ name, company, role, email, reasoning })
+        });
+        if (r.ok) {
+            addLog(`👤 Manual lead added: ${name}`, 'success');
+            if (addAnother) {
+                document.getElementById('m-lead-name').value = '';
+                document.getElementById('m-lead-company').value = '';
+                document.getElementById('m-lead-role').value = '';
+                document.getElementById('m-lead-email').value = '';
+                document.getElementById('m-lead-reason').value = '';
+            } else {
+                closeManualModal();
+            }
+            await refreshAll();
+        } else {
+            const err = await r.json();
+            alert("Error: " + err.error);
+        }
+    } catch(e) { alert("Error: " + e.message); }
+}
+
+// ---- ACTIONS ----
+
+async function startPipeline() {
+  const goal = document.getElementById('goal-input').value.trim();
+  const name = document.getElementById('my-name').value.trim();
+  const company = document.getElementById('my-company').value.trim();
+  const role = document.getElementById('my-role').value.trim();
+  
+  if (!goal) return;
+  
+  const context = {
+    sender_name: name,
+    company_name: company,
+    sender_role: role
+  };
+
+  addLog(`🚀 Starting pipeline: ${goal}`, 'info');
+  try {
+    const r = await fetch('/api/pipelines', { 
+        method: 'POST', 
+        headers: {'Content-Type':'application/json'}, 
+        body: JSON.stringify({ goal, context }) 
+    });
+    const p = await r.json();
+    if (p.id) {
+      pipelines[p.id] = p;
+      addLog(`✅ Pipeline created with identity context`, 'success');
+    }
+  } catch(e) { addLog(`❌ Error: ${e.message}`, 'error'); }
+  await refreshAll();
+}
+
+async function executeStep(pipelineId, stepIndex) {
+  addLog(`▶ Queuing step ${stepIndex + 1} for approval...`, 'info');
+  try {
+    await fetch(`/api/pipelines/${pipelineId}/execute/${stepIndex}`, { method: 'POST' });
+    addLog(`⏳ Step ${stepIndex + 1} is now awaiting your approval`, 'approval');
+  } catch(e) { addLog(`❌ Error: ${e.message}`, 'error'); }
+  await refreshAll();
+}
+
+async function approveStep(approvalId) {
+  addLog(`✅ Approving step...`, 'approved');
+  try {
+    await fetch(`/api/approvals/${approvalId}/approve`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ note: 'Approved' }) });
+    delete pendingApprovals[approvalId];
+    addLog(`🚀 Agent is now executing the task...`, 'info');
+  } catch(e) { addLog(`❌ Error: ${e.message}`, 'error'); }
+  await refreshAll();
+}
+
+async function rejectStep(approvalId) {
+  const reason = prompt('Rejection reason (optional):') || 'Rejected by user';
+  addLog(`❌ Rejected step: ${reason}`, 'rejected');
+  try {
+    await fetch(`/api/approvals/${approvalId}/reject`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ reason }) });
+    delete pendingApprovals[approvalId];
+  } catch(e) { addLog(`❌ Error: ${e.message}`, 'error'); }
+  await refreshAll();
+}
+
+async function approveLead(leadId, name) {
+    editingLeadId = leadId;
+    document.getElementById('review-lead-name').textContent = name;
+    
+    // Find lead in current pipelines state to pre-fill info
+    let leadData = null;
+    Object.values(pipelines).forEach(p => {
+        p.steps.forEach(s => {
+            if (s.leads) {
+                const found = s.leads.find(l => l.id == leadId);
+                if (found) leadData = found;
+            }
+        });
+    });
+
+    if (leadData) {
+        document.getElementById('review-lead-name-input').value = leadData.name || '';
+        document.getElementById('review-lead-company-input').value = leadData.company || '';
+        document.getElementById('review-lead-role-input').value = leadData.role || '';
+        document.getElementById('review-lead-email-input').value = leadData.email || '';
+        document.getElementById('review-lead-reasoning-input').value = leadData.reasoning || '';
+    }
+
+    document.getElementById('email-review-modal').style.display = 'flex';
+    document.getElementById('draft-loading').style.display = 'block';
+    document.getElementById('draft-editor').style.display = 'none';
+    document.getElementById('btn-send-email').disabled = true;
+
+    try {
+        const r = await fetch(`/api/leads/${leadId}/draft`);
+        const draft = await r.json();
+        document.getElementById('review-subject').value = draft.subject || 'Introduction';
+        document.getElementById('review-body').value = draft.body || '';
+        document.getElementById('draft-loading').style.display = 'none';
+        document.getElementById('draft-editor').style.display = 'block';
+        document.getElementById('btn-send-email').disabled = false;
+    } catch(e) { 
+        addLog(`❌ Error loading draft: ${e.message}`, 'error'); 
+        closeEmailModal();
+    }
+}
+
+async function submitLeadApproval(onlySave = false) {
+    const leadId = editingLeadId;
+    const subject = document.getElementById('review-subject').value;
+    const body = document.getElementById('review-body').value;
+    
+    // Lead Profile Updates
+    const name = document.getElementById('review-lead-name-input').value;
+    const company = document.getElementById('review-lead-company-input').value;
+    const role = document.getElementById('review-lead-role-input').value;
+    const email = document.getElementById('review-lead-email-input').value;
+    const reasoning = document.getElementById('review-lead-reasoning-input').value;
+    
+    closeEmailModal();
+    const actionMsg = onlySave ? '💾 Saving lead draft...' : '✅ Updating lead & sending outreach...';
+    addLog(actionMsg, 'success');
+    try {
+        await fetch(`/api/leads/${leadId}/approve`, { 
+            method: 'POST', 
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ 
+                subject, body, 
+                name, company, role, email, reasoning,
+                only_save: onlySave
+            })
+        });
+        await refreshAll();
+    } catch(e) { addLog(`❌ Error: ${e.message}`, 'error'); }
+}
+
+function closeEmailModal() {
+    document.getElementById('email-review-modal').style.display = 'none';
+    editingLeadId = null;
+}
+
+async function rejectLead(leadId, name) {
+    addLog(`✗ Lead Rejected: ${name}`, 'rejected');
+    try {
+        await fetch(`/api/leads/${leadId}/reject`, { method: 'POST' });
+        await refreshAll();
+    } catch(e) { addLog(`❌ Error: ${e.message}`, 'error'); }
+}
+
+function openEditModal(approvalId) {
+  const a = pendingApprovals[approvalId];
+  if (!a) return;
+  editingApprovalId = approvalId;
+  document.getElementById('edit-input').value = a.input || '';
+  document.getElementById('edit-note').value = '';
+  document.getElementById('edit-modal').style.display = 'flex';
+}
+
+async function submitEdit() {
+  const edited = document.getElementById('edit-input').value;
+  const note = document.getElementById('edit-note').value;
+  closeModal();
+  addLog(`✏️ Approved with edits`, 'approved');
+  try {
+    await fetch(`/api/approvals/${editingApprovalId}/approve`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ note, editedInput: edited }) });
+    delete pendingApprovals[editingApprovalId];
+  } catch(e) { addLog(`❌ Error: ${e.message}`, 'error'); }
+  await refreshAll();
+}
+
+function closeModal() {
+  document.getElementById('edit-modal').style.display = 'none';
+  editingApprovalId = null;
+}
+
+// ---- RENDERING ----
+// Django DRF returns snake_case fields: created_at, agent_id, input_data, etc.
+
+function renderPipelines() {
+  const container = document.getElementById('pipelines-container');
+  const list = Object.values(pipelines).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  if (!list.length) {
+    container.innerHTML = '<div class="empty"><div class="empty-icon">🎯</div><p>No pipelines yet. Describe a goal and click Start Pipeline.</p></div>';
+    return;
+  }
+
+  container.innerHTML = list.map(p => {
+    const approval = Object.values(pendingApprovals).find(a => a.pipelineId === p.id);
+    const allDone = p.steps?.length > 0 && p.steps.every(s => s.status === 'completed' || s.status === 'rejected');
+    const status = approval ? 'awaiting' : (allDone ? 'completed' : p.status);
+
+    const stepsHtml = (p.steps || []).map((step, i) => {
+      const stepApproval = Object.values(pendingApprovals).find(a => a.pipelineId === p.id && a.stepIndex === i);
+      const numClass = stepApproval ? 'awaiting_approval' : (step.status || 'pending');
+
+      let actionsHtml = '';
+      if (stepApproval) {
+        actionsHtml = `<div class="step-actions">
+          <button class="step-btn approve" onclick="approveStep('${stepApproval.id}')">✓ Approve</button>
+          <button class="step-btn edit" onclick="openEditModal('${stepApproval.id}')">✏ Edit & Approve</button>
+          <button class="step-btn reject" onclick="rejectStep('${stepApproval.id}')">✗ Reject</button>
+        </div>`;
+      } else if (step.status === 'running') {
+        actionsHtml = `<div class="step-actions"><div class="spinner" style="display:inline-block; vertical-align:middle; width:16px; height:16px; margin-right:8px"></div> <span style="font-size:12px; font-weight:600; color:var(--accent2)">🤖 Agent is processing...</span></div>`;
+      } else if (!step.status || step.status === 'pending') {
+        const prevDone = i === 0 || (p.steps[i-1]?.status === 'completed');
+        if (prevDone) {
+          actionsHtml = `<div class="step-actions"><button class="exec-btn" onclick="executeStep('${p.id}',${i})">▶ Queue for Approval</button></div>`;
+        }
+      }
+
+      let resultHtml = '';
+      if (step.result) {
+        resultHtml = `<div class="step-result"><pre>${JSON.stringify(step.result, null, 2)}</pre></div>`;
+      }
+
+      // Use snake_case: step.agent_id, step.input_data
+      const agentLabel = (step.agent_id || '').replace(/_/g,' ').toUpperCase();
+
+      let leadsHtml = '';
+      if (step.agent_id === 'lead_scout') {
+          const list = leadsStore[step.id] || [];
+          leadsHtml = `<div class="leads-list">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding:0 4px">
+                <span style="font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase">Results & Contacts</span>
+                <button class="l-btn" style="border-color:var(--accent); color:var(--accent2)" onclick="openManualModal('${step.id}')">➕ Add Lead Manually</button>
+            </div>
+            ${list.map(l => `
+                <div class="lead-row ${l.status}">
+                    <div class="lead-main">
+                        <div class="lead-name">${l.name} <span class="lead-score">${l.fitScore}/10</span></div>
+                        <div class="lead-meta">${l.role || ''} @ ${l.company || ''} &middot; ${l.email || 'No Email'}</div>
+                    </div>
+                    ${l.status === 'pending' ? `
+                    <div class="lead-actions">
+                        <button class="l-btn approve" onclick="approveLead('${l.id}', '${l.name}')">✓ Approve</button>
+                        <button class="l-btn reject" onclick="rejectLead('${l.id}', '${l.name}')">✗ Reject</button>
+                    </div>` : `<div class="pill ${l.status}">${l.status}</div>`}
+                </div>
+            `).join('')}
+          </div>`;
+      }
+
+      return `<div class="step">
+        <div class="step-num ${numClass}">${numClass === 'completed' ? '✓' : (numClass === 'rejected' ? '✗' : i+1)}</div>
+        <div class="step-body">
+          <div class="step-agent">${agentLabel}</div>
+          <div class="step-title">${step.task}</div>
+          ${actionsHtml}${resultHtml}${leadsHtml}
+        </div>
+      </div>`;
+    }).join('');
+
+    // Use snake_case: p.created_at
+    const timeStr = p.created_at ? new Date(p.created_at).toLocaleTimeString() : '';
+
+    return `<div class="pipeline-card">
+      <div class="pipeline-header">
+        <div class="pipeline-goal">${p.goal}</div>
+        <div class="pipeline-meta">${timeStr}</div>
+        <div class="pill ${status}">${status}</div>
+      </div>
+      ${p.steps?.length ? `<div class="pipeline-steps">${stepsHtml}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function addLog(msg, type = 'info') {
+  const el = document.getElementById('log');
+  const time = new Date().toLocaleTimeString();
+  el.innerHTML += `<div class="log-entry ${type}"><span class="log-time">${time}</span>${msg}</div>`;
+  el.scrollTop = el.scrollHeight;
+}
+
+function clearLog() { document.getElementById('log').innerHTML = ''; }
+
+// ---- POLLING (every 3s) ----
+setInterval(refreshAll, 3000);
+
+// ---- INIT ----
+loadAgents();
+refreshAll();
+</script>
+</body>
+</html>
